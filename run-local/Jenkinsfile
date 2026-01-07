@@ -1,0 +1,51 @@
+pipeline {
+    agent any
+
+    environment {
+        // --- CONFIGURATION ---
+        // IP address or hostname of your production server
+        PROD_IP = '192.168.1.100' 
+        // SSH Username for the production server
+        PROD_USER = 'ubuntu'
+        // Absolute path to the project on the production server
+        PROD_PATH = '/var/www/laravel-app'
+        // The ID of the credentials you created in Jenkins
+        SSH_CREDS_ID = 'prod-ssh-key'
+    }
+
+    stages {
+        stage('Build & Test') {
+            steps {
+                // Install dependencies locally on Jenkins to run tests
+                sh 'composer install --no-interaction --prefer-dist'
+                sh 'cp .env.example .env'
+                sh 'php artisan key:generate'
+                
+                // Run Unit Tests (Optional: Uncomment if you have tests)
+                // sh './vendor/bin/phpunit'
+            }
+        }
+
+        stage('Deploy to Production') {
+            when {
+                branch 'main' // Only deploy when changes are pushed to main
+            }
+            steps {
+                // Connect to the server using the SSH Agent plugin
+                sshagent([SSH_CREDS_ID]) {
+                    sh """
+                        ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_IP} '
+                            cd ${PROD_PATH} &&
+                            git pull origin main &&
+                            composer install --no-interaction --prefer-dist --optimize-autoloader &&
+                            php artisan migrate --force &&
+                            php artisan config:cache &&
+                            php artisan route:cache &&
+                            php artisan view:cache
+                        '
+                    """
+                }
+            }
+        }
+    }
+}
